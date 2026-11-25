@@ -6,6 +6,7 @@ import {
   type Recipe,
   type Component,
 } from "./recipes";
+import { ActionGlyph } from "./ActionGlyph";
 import "./App.css";
 const API = "http://127.0.0.1:18511";
 const KEY = "easylab-next:cdna:experiment:v1",
@@ -507,6 +508,19 @@ function App() {
             </button>
           ))}
         </nav>
+        <div className="workflow-progress">
+          <div
+            className="workflow-progress-track"
+            role="progressbar"
+            aria-label="Preparation progress"
+            aria-valuemin={1}
+            aria-valuemax={3}
+            aria-valuenow={step + 1}
+          >
+            <span style={{ width: `${((step + 1) / 3) * 100}%` }} />
+          </div>
+          <p>Step {step + 1} of 3</p>
+        </div>
         <p className="nav-note">
           Local workspace · revision {exp.revision}
           {exp.practice ? " · Practice" : ""}
@@ -529,6 +543,7 @@ function App() {
               );
             }}
           >
+            <ActionGlyph name="undo" />
             Undo
           </button>
           <button onClick={resetStep}>Reset step</button>
@@ -547,7 +562,18 @@ function App() {
                 ? "Fictional practice experiment"
                 : "RNA to cDNA preparation"}
             </p>
-            <h1>cDNA Calculator</h1>
+            <div className="tool-title-lockup">
+              <span className="tool-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M16 7h16M19 7v10l-9 19a3.4 3.4 0 0 0 3.1 4.9h21.8A3.4 3.4 0 0 0 38 36L29 17V7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M15 31h18M18 25h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".7" />
+                  <circle cx="22" cy="29" r="1.1" fill="currentColor" />
+                  <circle cx="29" cy="35" r="1.1" fill="currentColor" />
+                  <circle cx="21" cy="36" r="1.1" fill="currentColor" />
+                </svg>
+              </span>
+              <h1>cDNA Calculator</h1>
+            </div>
             <p>
               Choose a recipe, check every sample, then prepare the reviewed
               volumes.
@@ -558,6 +584,7 @@ function App() {
               Open practice experiment
             </button>
             <label className="file-button">
+              <ActionGlyph name="open" />
               Open experiment
               <input
                 type="file"
@@ -565,7 +592,7 @@ function App() {
                 onChange={(e) => void open(e)}
               />
             </label>
-            <button onClick={() => void save()}>Save experiment</button>
+            <button onClick={() => void save()}><ActionGlyph name="save" />Save experiment</button>
           </div>
         </header>
         <label>
@@ -587,8 +614,8 @@ function App() {
         )}
         {busy && <p role="status">Calculating with the local backend…</p>}
         {step === 0 && (
-          <>
-            <section>
+          <div className="recipe-workspace">
+            <section className="recipe-settings">
               <h2>1. Recipe</h2>
               <p>
                 The legacy recipe preserves the existing 20 µL calculation. It
@@ -907,7 +934,40 @@ function App() {
                 Continue to samples
               </button>
             </section>
-          </>
+            <aside className="recipe-feasibility" aria-live="polite" data-testid="recipe-feasibility">
+              <p className="eyebrow">Sample feasibility</p>
+              {current && result ? (
+                <>
+                  <h2>Current review</h2>
+                  <div className="feasibility-counts">
+                    <div><strong>{result.counts.ready}</strong><span>Ready</span></div>
+                    <div><strong>{result.counts.excluded}</strong><span>Excluded</span></div>
+                    <div><strong>{result.counts.unresolved}</strong><span>Needs correction</span></div>
+                  </div>
+                  <div className="feasibility-recipe">
+                    <span>Recipe</span>
+                    <strong>{result.recipe.name}</strong>
+                    <span>{fmt(result.recipe.total_volume_ul)} µL reaction</span>
+                    <span>{fmt(result.recipe.sample_input.value)} ng RNA input</span>
+                  </div>
+                  <p className="feasibility-note">Counts come from the latest review of these exact sample and recipe inputs.</p>
+                </>
+              ) : record ? (
+                <>
+                  <h2>Review inputs again</h2>
+                  <p>The sample list or recipe changed after its last calculation. The previous counts are hidden until you review the current inputs.</p>
+                </>
+              ) : (
+                <>
+                  <h2>No current analysis</h2>
+                  <p>After reviewing the sample list, current counts will appear here beside the recipe.</p>
+                </>
+              )}
+              <button className="recipe-review-link" type="button" onClick={() => setStep(1)}>
+                {current ? 'Review samples' : 'Go to samples'}
+              </button>
+            </aside>
+          </div>
         )}
         {step === 1 && (
           <section>
@@ -919,6 +979,7 @@ function App() {
               including invalid values.
             </p>
             <label className="file-button">
+              <ActionGlyph name="import" />
               Load sample table
               <input
                 type="file"
@@ -1190,12 +1251,15 @@ function App() {
                   </label>
                   <div className="actions">
                     <button disabled={!ready} onClick={exportCsv}>
+                      <ActionGlyph name="export" />
                       Download CSV
                     </button>
                     <button disabled={!ready} onClick={() => void excel()}>
+                      <ActionGlyph name="export" />
                       Download Excel workbook
                     </button>
                     <button onClick={() => void save()}>
+                      <ActionGlyph name="save" />
                       Download experiment package
                     </button>
                   </div>

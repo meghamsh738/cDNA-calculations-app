@@ -628,3 +628,283 @@ small { display: block; font-weight: normal; color: #536d69; } .sample-note { bo
 
 summary { cursor: pointer; font-weight: 600; }
 details[open] > summary { margin-bottom: 16px; }
+/* cDNA’s preparation steps use the suite’s leaf-green instrument accent. */
+.next-app {
+  --tool-accent: #106758;
+  --tool-accent-strong: #0c5045;
+  --tool-accent-soft: rgba(16, 103, 88, .1);
+  --tool-accent-border: rgba(16, 103, 88, .28);
+  background:
+    radial-gradient(ellipse at 8% 0%, rgba(16, 103, 88, .055), transparent 38%),
+    #f6f8f7;
+}
+
+.workflow-nav {
+  background: linear-gradient(160deg, #16483f, #103d38 70%, #16333a);
+}
+
+.workflow-nav nav button {
+  border-radius: 9px;
+  transition: background-color 170ms ease, transform 170ms ease, color 170ms ease;
+}
+
+.workflow-nav nav button:hover {
+  transform: translateX(3px);
+}
+
+.workflow-nav button[aria-current='step'] {
+  background: rgba(72, 170, 144, .25);
+  box-shadow: inset 3px 0 var(--tool-accent-border);
+}
+
+.workflow-progress {
+  margin: 10px 2px 26px;
+}
+
+.workflow-progress-track {
+  overflow: hidden;
+  height: 5px;
+  background: rgba(232, 250, 246, .2);
+  border-radius: 99px;
+}
+
+.workflow-progress-track span {
+  display: block;
+  height: 100%;
+  background: #70d4b7;
+  border-radius: inherit;
+  transition: width 240ms ease;
+}
+
+.workflow-progress p {
+  margin: 7px 0 0;
+  color: #c5ded7;
+  font-size: 12px;
+}
+
+.tool-title-lockup {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.tool-icon {
+  display: grid;
+  flex: 0 0 50px;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  color: var(--tool-accent);
+  background: var(--tool-accent-soft);
+  border: 1px solid var(--tool-accent-border);
+  border-radius: 15px;
+}
+
+.tool-icon svg {
+  width: 40px;
+  height: 40px;
+}
+
+.recipe-settings .controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: end;
+}
+
+.page-header h1 {
+  color: #173f38;
+}
+
+.next-app main > section,
+.next-app main > .grid-2 > section {
+  border-color: rgba(16, 103, 88, .16);
+  box-shadow: 0 5px 19px rgba(25, 68, 61, .045);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.next-app main > section:focus-within,
+.next-app main > .grid-2 > section:focus-within {
+  border-color: var(--tool-accent-border);
+  box-shadow: 0 8px 26px rgba(16, 103, 88, .08);
+}
+
+.next-app main button,
+.next-app main .file-button {
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease,
+    box-shadow 150ms ease, transform 150ms ease;
+}
+
+.next-app main button:active:not(:disabled),
+.next-app main .file-button:active {
+  transform: translateY(1px);
+}
+
+.next-app main button.primary,
+.next-app main button[aria-pressed='true'] {
+  background-color: var(--tool-accent);
+  border-color: var(--tool-accent);
+}
+
+.next-app main button.primary:hover:not(:disabled) {
+  background-color: var(--tool-accent-strong);
+}
+
+.next-app main :is(input, select, textarea):focus-visible {
+  outline-color: var(--tool-accent-border);
+}
+
+.next-app main [role='status'] {
+  animation: status-arrive 220ms ease-out both;
+}
+
+@keyframes status-arrive {
+  from { opacity: .5; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-nav nav button,
+  .workflow-progress-track span,
+  .next-app main button,
+  .next-app main .file-button,
+  .next-app main > section,
+  .next-app main > .grid-2 > section {
+    transition: none;
+  }
+
+  .next-app main [role='status'] {
+    animation: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .recipe-settings .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.recipe-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(250px, .72fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.recipe-settings {
+  min-width: 0;
+}
+
+.recipe-feasibility {
+  position: sticky;
+  top: calc(var(--easylab-suite-shell-offset, 0px) + 20px);
+  padding: 20px;
+  border: 1px solid var(--tool-accent-border);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #fff, #f1f8f5);
+  box-shadow: 0 9px 26px rgba(16, 103, 88, .075);
+}
+
+.recipe-feasibility h2 {
+  margin: 4px 0 14px;
+  color: #173f38;
+  font-size: 21px;
+}
+
+.feasibility-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.feasibility-counts > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  border: 1px solid rgba(16, 103, 88, .15);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .82);
+}
+
+.feasibility-counts strong {
+  color: var(--tool-accent);
+  font-size: 23px;
+  line-height: 1;
+}
+
+.feasibility-counts span {
+  color: #526962;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.feasibility-recipe {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(16, 103, 88, .18);
+}
+
+.feasibility-recipe span {
+  color: #647b74;
+  font-size: 12px;
+}
+
+.feasibility-recipe strong {
+  color: #1c4740;
+  overflow-wrap: anywhere;
+}
+
+.feasibility-note {
+  color: #5a7068;
+  font-size: 12px;
+}
+
+.recipe-review-link {
+  width: 100%;
+  color: var(--tool-accent);
+  border-color: var(--tool-accent-border);
+  background: var(--tool-accent-soft);
+}
+
+.recipe-review-link:hover {
+  background: rgba(16, 103, 88, .17);
+}
+
+.action-glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -3px;
+  color: currentColor;
+}
+
+.action-glyph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.next-app button:has(.action-glyph),
+.next-app .file-button:has(.action-glyph) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 1040px) {
+  .recipe-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recipe-feasibility {
+    position: static;
+  }
+}
