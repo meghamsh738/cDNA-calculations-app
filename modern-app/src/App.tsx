@@ -126,6 +126,29 @@ const input = (e: Experiment) => ({
 const key = (e: Experiment) => JSON.stringify(input(e));
 const fmt = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? "—" : Number(n.toPrecision(6)).toString();
+type SamplePreviewRow = { source_row: number; sample: string; concentration: string; available: string };
+type SampleScreenRow = SamplePreviewRow & { data: Row | null };
+function previewSampleRows(text: string): SamplePreviewRow[] {
+  const lines = text.split(/\r?\n/).flatMap((line, index) => {
+    if (!line.trim()) return [];
+    const delimiter = line.includes("\t") ? /\t/ : /,(?=(?:[^"]*"[^"]*")*[^"]*$)/;
+    const cells = line.split(delimiter).map((cell) => cell.trim().replace(/^"|"$/g, "").replaceAll('""', '"'));
+    return [{ index: index + 1, cells }];
+  });
+  const headerCells = lines[0]?.cells.map((cell) => cell.toLowerCase().replace(/[^a-z]/g, "")) ?? [];
+  const firstHeaderCell = headerCells[0] ?? "";
+  const secondHeaderCell = headerCells[1] ?? "";
+  const thirdHeaderCell = headerCells[2] ?? "";
+  const hasHeader = /^(sample|sampleid|samplename|samplelabel|id|label)$/.test(firstHeaderCell) ||
+    secondHeaderCell.includes("concentration") || /^(rna)?conc/.test(secondHeaderCell) ||
+    /^(available)?stock/.test(thirdHeaderCell);
+  return lines.slice(hasHeader ? 1 : 0).map(({ index, cells }) => ({
+    source_row: index,
+    sample: cells[0] ?? "",
+    concentration: cells[1] ?? "",
+    available: cells[2] ?? "",
+  }));
+}
 const safe = (name: string) =>
   name.replace(/[^a-z0-9_-]+/gi, "-").slice(0, 100) || "cdna-next";
 const download = (data: Blob | string, name: string) => {
@@ -196,6 +219,8 @@ function App() {
   const [initial] = useState(readInitial),
     [exp, setExp] = useState(initial.exp),
     [step, setStep] = useState(0),
+    [selectedSampleRow, setSelectedSampleRow] = useState<number | null>(null),
+    [sampleFilter, setSampleFilter] = useState<"all" | "review" | "ready">("all"),
     [history, setHistory] = useState<Experiment[]>([]),
     [record, setRecord] = useState<{ key: string; result: Result } | null>(
       null,
@@ -216,6 +241,19 @@ function App() {
     current = record?.key === key(exp),
     result = record?.result,
     ready = !!current && !!result?.ready && exp.reviewed;
+  const sampleRows: SampleScreenRow[] =
+    current && result?.source_text === exp.raw_text
+      ? result.rows.map((row) => ({
+          source_row: row.source_row,
+          sample: row.sample,
+          concentration: row.conc_text,
+          available: row.available_text,
+          data: row,
+        }))
+      : previewSampleRows(exp.raw_text).map((row) => ({ ...row, data: null }));
+  const visibleSampleRows = sampleRows.filter((row) => sampleFilter === "all" || (sampleFilter === "ready" ? row.data?.feasible && !row.data.excluded && row.data.issues.length === 0 : !row.data || row.data.issues.length > 0 || row.data.excluded));
+  const selectedSample =
+    visibleSampleRows.find((row) => row.source_row === selectedSampleRow) ?? visibleSampleRows[0] ?? null;
   useEffect(() => {
     if (!canAutosave) return;
     try {
@@ -490,116 +528,49 @@ function App() {
     }
   };
   return (
-    <div className="next-app">
-      <aside className="workflow-nav">
-        <div className="brand">
-          EL <span>EasyLab Next</span>
+    <div className="next-app cdna-app">
+      <main className="cdna-main">
+        <div className="experiment-toolbar no-print">
+          <label className="experiment-name">
+            <span>Experiment</span>
+            <input value={exp.name} onChange={(e) => change({ name: e.target.value }, false)} />
+          </label>
+          <span className="saved-state" role="status">
+            <span aria-hidden="true">✓</span> {storageError ? "Save unavailable" : "Saved locally"}
+          </span>
+          <div className="experiment-actions">
+            <button aria-label="Open practice experiment" onClick={() => reset(true)}>Practice</button>
+            <label className="file-button">
+              <ActionGlyph name="open" /> Open
+              <input type="file" accept=".json" onChange={(e) => void open(e)} />
+            </label>
+            <button aria-label="Save experiment" onClick={() => void save()}><ActionGlyph name="save" /> Save</button>
+            <button aria-label="Undo" disabled={!history.length} onClick={() => {
+              const previous = history.at(-1)!;
+              request.current++;
+              setBusy(false);
+              setExp({ ...previous, revision: exp.revision + 1, reviewed: false });
+              setHistory(history.slice(0, -1));
+              setNotice("Previous inputs restored. Recalculate to review this revision.");
+            }}><ActionGlyph name="undo" /> Undo</button>
+            <details className="more-actions">
+              <summary>More</summary>
+              <div className="more-actions-menu">
+                <button onClick={resetStep}>Reset step</button>
+                <button onClick={() => reset()}>New experiment</button>
+              </div>
+            </details>
+          </div>
         </div>
-        <p>cDNA Calculator</p>
-        <nav aria-label="Preparation steps">
+        <nav className="workflow-steps no-print" aria-label="Preparation steps">
           {["Recipe", "Samples", "Review & export"].map((name, i) => (
-            <button
-              key={name}
-              aria-current={step === i ? "step" : undefined}
-              onClick={() => setStep(i)}
-            >
-              {i + 1}. {name}
-              {i === 2 && ready ? " ✓" : ""}
+            <button key={name} aria-current={step === i ? "step" : undefined} onClick={() => setStep(i)}>
+              <span className="step-number">{ready && i < 2 ? "✓" : i + 1}</span>
+              <span>{name}</span>
             </button>
           ))}
+          <span className="step-progress-label">Step {step + 1} of 3{exp.practice ? " · Fictional practice experiment" : ""}</span>
         </nav>
-        <div className="workflow-progress">
-          <div
-            className="workflow-progress-track"
-            role="progressbar"
-            aria-label="Preparation progress"
-            aria-valuemin={1}
-            aria-valuemax={3}
-            aria-valuenow={step + 1}
-          >
-            <span style={{ width: `${((step + 1) / 3) * 100}%` }} />
-          </div>
-          <p>Step {step + 1} of 3</p>
-        </div>
-        <p className="nav-note">
-          Local workspace · revision {exp.revision}
-          {exp.practice ? " · Practice" : ""}
-        </p>
-        <p>
-          Browser storage belongs to this Next origin. Download a package for a
-          portable backup.
-        </p>
-      </aside>
-      <main>
-        <header className="page-header">
-          <div>
-            <p className="eyebrow">
-              {exp.practice
-                ? "Fictional practice experiment"
-                : "RNA to cDNA preparation"}
-            </p>
-            <div className="tool-title-lockup">
-              <span className="tool-icon" aria-hidden="true">
-                <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M16 7h16M19 7v10l-9 19a3.4 3.4 0 0 0 3.1 4.9h21.8A3.4 3.4 0 0 0 38 36L29 17V7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M15 31h18M18 25h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity=".7" />
-                  <circle cx="22" cy="29" r="1.1" fill="currentColor" />
-                  <circle cx="29" cy="35" r="1.1" fill="currentColor" />
-                  <circle cx="21" cy="36" r="1.1" fill="currentColor" />
-                </svg>
-              </span>
-              <h1>cDNA Calculator</h1>
-            </div>
-            <p>
-              Choose a recipe, check every sample, then prepare the reviewed
-              volumes.
-            </p>
-          </div>
-          <div className="actions experiment-actions">
-            <button onClick={() => reset(true)}>
-              Open practice experiment
-            </button>
-            <label className="file-button">
-              <ActionGlyph name="open" />
-              Open experiment
-              <input
-                type="file"
-                accept=".json"
-                onChange={(e) => void open(e)}
-              />
-            </label>
-            <button className="save-experiment" onClick={() => void save()}><ActionGlyph name="save" />Save experiment</button>
-            <button
-              disabled={!history.length}
-              onClick={() => {
-                const previous = history.at(-1)!;
-                request.current++;
-                setBusy(false);
-                setExp({
-                  ...previous,
-                  revision: exp.revision + 1,
-                  reviewed: false,
-                });
-                setHistory(history.slice(0, -1));
-                setNotice(
-                  "Previous inputs restored. Recalculate to review this revision.",
-                );
-              }}
-            >
-              <ActionGlyph name="undo" />
-              Undo
-            </button>
-            <button onClick={resetStep}>Reset step</button>
-            <button onClick={() => reset()}>New experiment</button>
-          </div>
-        </header>
-        <label>
-          Experiment name
-          <input
-            value={exp.name}
-            onChange={(e) => change({ name: e.target.value }, false)}
-          />
-        </label>
         {notice && (
           <p role="status" className="notice">
             {notice}
@@ -968,61 +939,84 @@ function App() {
           </div>
         )}
         {step === 1 && (
-          <section>
-            <h2>2. Samples</h2>
-            <p>
-              Paste CSV or tab-separated rows: sample ID, RNA concentration in
-              ng/µL, and optional available stock volume in µL. Names with
-              spaces are supported. All non-empty rows appear in review,
-              including invalid values.
-            </p>
-            <label className="file-button">
-              <ActionGlyph name="import" />
-              Load sample table
-              <input
-                type="file"
-                accept=".csv,.tsv,.txt"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) void loadSamples(file);
-                }}
-              />
-            </label>
-            <textarea
-              rows={10}
-              aria-label="Sample table"
-              value={exp.raw_text}
-              onChange={(e) =>
-                change({ raw_text: e.target.value, exclusions: {} })
-              }
-            />
-            <label>
-              Finished-cDNA dilution factor
-              <input
-                type="number"
-                min="1"
-                step="any"
-                value={exp.finished_dilution_factor}
-                onChange={(e) =>
-                  change({ finished_dilution_factor: Number(e.target.value) })
-                }
-              />
-            </label>
-            <p>
-              A factor of 1 leaves finished cDNA undiluted. Larger factors show
-              stock and water for dilution of the whole completed reaction.
-              RNA-input equivalent is not a measured cDNA concentration or a
-              yield estimate.
-            </p>
-            <button
-              className="primary"
-              disabled={busy || !exp.raw_text.trim()}
-              onClick={() => void run()}
-            >
-              Review samples and calculate
-            </button>
-          </section>
+          <div className="sample-workspace">
+            <section className="sample-list-panel">
+              <div className="section-heading-row">
+                <div>
+                  <p className="eyebrow">Step 2 · Samples</p>
+                  <h2>Sample list</h2>
+                  <p>Each non-empty row stays visible, including rows that need a correction.</p>
+                </div>
+                <label className="file-button">
+                  <ActionGlyph name="import" /> Import file
+                  <input type="file" accept=".csv,.tsv,.txt" onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void loadSamples(file);
+                  }} />
+                </label>
+              </div>
+              <div className="sample-editor-wrap">
+                <label htmlFor="sample-table-input">Paste sample IDs, RNA concentration (ng/µL), and optional stock volume (µL)</label>
+                <textarea id="sample-table-input" rows={5} aria-label="Sample table" value={exp.raw_text} onChange={(e) => change({ raw_text: e.target.value, exclusions: {} })} placeholder={"Sample\tConcentration (ng/µL)\tAvailable stock (µL)\nSample A\t50\t10"} />
+              </div>
+              <div className="sample-filters" role="group" aria-label="Filter sample rows">
+                <button className={sampleFilter === "all" ? "selected" : ""} onClick={() => setSampleFilter("all")}>All <span>{sampleRows.length}</span></button>
+                <button className={sampleFilter === "review" ? "selected" : ""} onClick={() => setSampleFilter("review")}>Needs review <span>{sampleRows.filter((row) => !row.data || row.data.issues.length > 0 || row.data.excluded).length}</span></button>
+                <button className={sampleFilter === "ready" ? "selected" : ""} onClick={() => setSampleFilter("ready")}>Ready <span>{sampleRows.filter((row) => row.data?.feasible && !row.data.excluded && row.data.issues.length === 0).length}</span></button>
+              </div>
+              {sampleRows.length ? (
+                <div className="table-scroll sample-table-scroll">
+                  <table className="sample-table">
+                    <thead><tr><th>Sample ID</th><th>RNA concentration</th><th>Available stock</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {visibleSampleRows.map((row) => (
+                        <tr key={row.source_row} className={selectedSample?.source_row === row.source_row ? "sample-selected" : undefined}>
+                          <th><button className="row-select" onClick={() => setSelectedSampleRow(row.source_row)}>{row.sample || "Missing ID"}<small>Input row {row.source_row}</small></button></th>
+                          <td>{row.concentration || "Missing"}</td>
+                          <td>{row.available || "Unknown"}</td>
+                          <td><span className={`sample-status ${row.data?.excluded ? "excluded" : row.data?.issues.length ? "needs-review" : row.data ? "ready" : "unreviewed"}`}>{row.data ? row.data.excluded ? "Excluded" : row.data.issues.length ? "Review" : row.data.status : "Needs calculation"}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="sample-empty-state"><span aria-hidden="true">＋</span><strong>Add your samples</strong><p>Paste a list above or import a CSV/TSV file. The original rows are kept for review.</p></div>
+              )}
+              <p className="sample-format-note">Format: sample ID, concentration in ng/µL, and optional stock volume in µL. Tabs or commas are accepted. Names may contain spaces.</p>
+            </section>
+            <aside className="sample-inspector" aria-live="polite">
+              <p className="eyebrow">Selected sample</p>
+              {selectedSample ? (
+                <>
+                  <h2>{selectedSample.sample || "Missing ID"}</h2>
+                  <span className="inspector-row-label">Source row {selectedSample.source_row}</span>
+                  <dl className="sample-properties">
+                    <div><dt>RNA concentration</dt><dd>{selectedSample.concentration || "Missing"} {selectedSample.concentration ? "ng/µL" : ""}</dd></div>
+                    <div><dt>Available stock</dt><dd>{selectedSample.available || "Unknown"} {selectedSample.available ? "µL" : ""}</dd></div>
+                    {selectedSample.data && <div><dt>RNA to add</dt><dd>{selectedSample.data.feasible ? `${fmt(selectedSample.data.rna_ul)} µL` : "Needs correction"}</dd></div>}
+                    {selectedSample.data && <div><dt>Water to add</dt><dd>{selectedSample.data.feasible ? `${fmt(selectedSample.data.water_ul)} µL` : "—"}</dd></div>}
+                  </dl>
+                  {selectedSample.data?.issues.length ? <div className="sample-issue"><strong>Check this row</strong><ul>{selectedSample.data.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div> : null}
+                  {selectedSample.data?.notes.map((note, i) => <p className="muted" key={i}>{note}</p>)}
+                  {selectedSample.data && <label className="checkbox sample-exclusion-toggle"><input type="checkbox" aria-label={`Exclude ${selectedSample.data.sample || selectedSample.data.id}`} checked={selectedSample.data.id in exp.exclusions} onChange={(e) => {
+                    const exclusions = { ...exp.exclusions };
+                    if (e.target.checked) exclusions[selectedSample.data!.id] = "";
+                    else delete exclusions[selectedSample.data!.id];
+                    change({ exclusions });
+                  }} /> Exclude this sample</label>}
+                  {selectedSample.data && selectedSample.data.id in exp.exclusions && <label>Reason for exclusion<input value={exp.exclusions[selectedSample.data.id] ?? ""} onChange={(e) => change({ exclusions: { ...exp.exclusions, [selectedSample.data!.id]: e.target.value } })} placeholder="Record a specific reason" /></label>}
+                  {!selectedSample.data && <p className="muted">Review the list to calculate volumes and check stock feasibility. No values are inferred before calculation.</p>}
+                </>
+              ) : <div className="sample-empty-state inspector-empty"><strong>No sample selected</strong><p>Paste or import a sample list to begin.</p></div>}
+              <div className="sample-calculation">
+                <label>Finished cDNA dilution factor<input type="number" min="1" step="any" value={exp.finished_dilution_factor} onChange={(e) => change({ finished_dilution_factor: Number(e.target.value) })} /></label>
+                <p>A factor of 1 leaves completed cDNA undiluted. This reports RNA input equivalent, not measured cDNA yield.</p>
+                <button className="primary" aria-label="Review samples and calculate" disabled={busy || !exp.raw_text.trim()} onClick={() => void run()}>{busy ? "Calculating…" : "Review samples"} <span aria-hidden="true">→</span></button>
+              </div>
+            </aside>
+          </div>
         )}
         {step === 2 && (
           <>
