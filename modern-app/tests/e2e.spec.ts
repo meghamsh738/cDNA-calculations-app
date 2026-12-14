@@ -90,7 +90,7 @@ test("reviewed CSV, workbook and portable experiment survive save and reopen", a
   await page.getByRole("button", { name: "1. Recipe", exact: true }).click();
   await page.getByLabel("RNA target (ng)", { exact: true }).fill("100");
   await page
-    .getByRole("button", { name: "3. Review & export", exact: true })
+    .getByRole("button", { name: "3. Preparation", exact: true })
     .click();
   await expect(
     page.getByRole("button", { name: "Download CSV" }),
@@ -115,7 +115,7 @@ test("custom recipe, individual reagent, undo and new experiment carry only the 
     .click();
   await page.getByLabel("Pool reagent 4", { exact: true }).uncheck();
   await page
-    .getByRole("button", { name: "3. Review & export", exact: true })
+    .getByRole("button", { name: "3. Preparation", exact: true })
     .click();
   await page.getByRole("button", { name: "Recalculate", exact: true }).click();
   await expect(

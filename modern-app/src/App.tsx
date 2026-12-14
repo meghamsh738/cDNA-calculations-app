@@ -126,6 +126,77 @@ const input = (e: Experiment) => ({
 const key = (e: Experiment) => JSON.stringify(input(e));
 const fmt = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? "—" : Number(n.toPrecision(6)).toString();
+const parseDelimitedLine = (line: string, separator: string) => {
+  const cells: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (character === '"') {
+      if (quoted && line[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else quoted = !quoted;
+    } else if (character === separator && !quoted) {
+      cells.push(cell);
+      cell = "";
+    } else cell += character;
+  }
+  cells.push(cell);
+  return cells;
+};
+function updateDelimitedCell(text: string, sourceRow: number, column: number, value: string) {
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const lineIndex = sourceRow - 1;
+  if (lineIndex < 0 || lineIndex >= lines.length) return text;
+  const original = lines[lineIndex];
+  const separator = original.includes("\t") ? "\t" : ",";
+  const cells = parseDelimitedLine(original, separator);
+  while (cells.length <= column) cells.push("");
+  cells[column] = value;
+  lines[lineIndex] = cells.map((cell) => {
+    const escaped = cell.replaceAll('"', '""');
+    return /[",\r\n\t]/.test(cell) || /^\s|\s$/.test(cell) ? `"${escaped}"` : cell;
+  }).join(separator);
+  return lines.join(newline);
+}
+function TubePair() {
+  return (
+    <svg className="sample-tubes-art" viewBox="0 0 250 142" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="tubeGlass" x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity=".96" />
+          <stop offset=".48" stopColor="#eef5ff" stopOpacity=".68" />
+          <stop offset="1" stopColor="#fff" stopOpacity=".9" />
+        </linearGradient>
+        <linearGradient id="tubeBlue" x1="0" x2="0" y1="0" y2="1">
+          <stop stopColor="#6eb5ff" />
+          <stop offset="1" stopColor="#2466dc" />
+        </linearGradient>
+        <linearGradient id="tubeRose" x1="0" x2="0" y1="0" y2="1">
+          <stop stopColor="#f39ab9" />
+          <stop offset="1" stopColor="#cb477e" />
+        </linearGradient>
+        <filter id="tubeShadow" x="-30%" y="-30%" width="160%" height="180%">
+          <feDropShadow dx="0" dy="5" stdDeviation="5" floodColor="#34435d" floodOpacity=".13" />
+        </filter>
+      </defs>
+      <ellipse cx="125" cy="131" rx="71" ry="6" fill="#d9e3ef" opacity=".55" />
+      {[{ x: 67, id: "blue", color: "url(#tubeBlue)" }, { x: 143, id: "rose", color: "url(#tubeRose)" }].map(({ x, id, color }) => (
+        <g key={id} filter="url(#tubeShadow)">
+          <rect x={x - 24} y="9" width="48" height="24" rx="6" fill={color} />
+          <path d={`M${x - 17} 12h34M${x - 17} 17h34M${x - 17} 22h34`} stroke="#ffffff" strokeOpacity=".45" strokeWidth="1.7" />
+          <path d={`M${x - 19} 29h38v65c0 18-12 29-19 29s-19-11-19-29z`} fill="url(#tubeGlass)" stroke="#b6c8dc" strokeWidth="2" />
+          <path d={`M${x - 15} 79c11-4 19 5 30 0v15c0 14-9 24-15 24s-15-10-15-24z`} fill={color} opacity=".72" />
+          <path d={`M${x - 12} 38v39M${x + 14} 42v42`} stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity=".86" />
+          {[0, 1, 2].map((tick) => <path key={tick} d={`M${x - 5} ${49 + tick * 12}h11`} stroke={color} strokeWidth="2" strokeLinecap="round" opacity=".8" />)}
+        </g>
+      ))}
+      <path d="M113 61h24M118 68h14" stroke="#b6c4d5" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
 type SamplePreviewRow = { source_row: number; sample: string; concentration: string; available: string };
 type SampleScreenRow = SamplePreviewRow & { data: Row | null };
 function previewSampleRows(text: string): SamplePreviewRow[] {
@@ -219,8 +290,10 @@ function App() {
   const [initial] = useState(readInitial),
     [exp, setExp] = useState(initial.exp),
     [step, setStep] = useState(0),
+    [workflowStage, setWorkflowStage] = useState(0),
     [selectedSampleRow, setSelectedSampleRow] = useState<number | null>(null),
     [sampleFilter, setSampleFilter] = useState<"all" | "review" | "ready">("all"),
+    [correctionOpen, setCorrectionOpen] = useState(false),
     [history, setHistory] = useState<Experiment[]>([]),
     [record, setRecord] = useState<{ key: string; result: Result } | null>(
       null,
@@ -229,6 +302,7 @@ function App() {
     [busy, setBusy] = useState(false),
     [canAutosave, setCanAutosave] = useState(!initial.error),
     [storageError, setStorageError] = useState("");
+  const sampleTableInput = useRef<HTMLTextAreaElement>(null);
   const [presets, setPresets] = useState<Recipe[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(PRESETS) ?? "[]");
@@ -254,6 +328,24 @@ function App() {
   const visibleSampleRows = sampleRows.filter((row) => sampleFilter === "all" || (sampleFilter === "ready" ? row.data?.feasible && !row.data.excluded && row.data.issues.length === 0 : !row.data || row.data.issues.length > 0 || row.data.excluded));
   const selectedSample =
     visibleSampleRows.find((row) => row.source_row === selectedSampleRow) ?? visibleSampleRows[0] ?? null;
+  const selectedSourceCopy = [...exp.source_copies].reverse().find((copy) => copy.text === exp.raw_text);
+  const selectedSource = selectedSample
+    ? (selectedSourceCopy?.text ?? exp.raw_text).split(/\r?\n/)[selectedSample.source_row - 1] ?? ""
+    : "";
+  const selectedSourceName = selectedSourceCopy?.name ?? "Current sample list";
+  const selectedNeedsCorrection = selectedSample
+    ? (selectedSample.data?.issues.length ?? 0) > 0 ||
+      !Number.isFinite(Number(selectedSample.concentration)) ||
+      Number(selectedSample.concentration) <= 0
+    : false;
+  useEffect(() => {
+    setCorrectionOpen(selectedNeedsCorrection);
+  }, [selectedSample?.source_row, selectedNeedsCorrection]);
+  useEffect(() => {
+    if (workflowStage !== 3 || step !== 2) return;
+    const target = document.getElementById("cdna-export-review") ?? document.getElementById("cdna-preparation-review");
+    target?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }, [workflowStage, step, record]);
   useEffect(() => {
     if (!canAutosave) return;
     try {
@@ -306,6 +398,7 @@ function App() {
       setRecord({ key: key(exp), result: next });
       setExp({ ...exp, reviewed: false, revision: exp.revision + 1 });
       setStep(2);
+      setWorkflowStage(2);
       setNotice(
         "Every input row is shown below. Resolve problems or record specific exclusion reasons, then recalculate.",
       );
@@ -370,6 +463,7 @@ function App() {
       setRecord({ key: key(next), result: computed });
       setCanAutosave(true);
       setStep(2);
+      setWorkflowStage(2);
       setNotice(
         matches
           ? "Experiment reopened with its reviewed choices."
@@ -400,6 +494,7 @@ function App() {
     change(next);
     setRecord(null);
     setStep(practice ? 1 : 0);
+    setWorkflowStage(practice ? 1 : 0);
   };
   const resetStep = () => {
     if (
@@ -527,6 +622,21 @@ function App() {
       setNotice(String(e));
     }
   };
+  const goToStage = (nextStage: number) => {
+    setWorkflowStage(nextStage);
+    setStep(Math.min(nextStage, 2));
+  };
+  const showSourceRow = () => {
+    if (!selectedSample) return;
+    const textarea = sampleTableInput.current;
+    if (!textarea) return;
+    const newline = exp.raw_text.includes("\r\n") ? 2 : 1;
+    const lines = exp.raw_text.split(/\r?\n/);
+    const rowIndex = selectedSample.source_row - 1;
+    const start = lines.slice(0, rowIndex).reduce((position, line) => position + line.length + newline, 0);
+    textarea.focus();
+    textarea.setSelectionRange(start, start + (lines[rowIndex]?.length ?? 0));
+  };
   return (
     <div className="next-app cdna-app">
       <main className="cdna-main">
@@ -563,13 +673,13 @@ function App() {
           </div>
         </div>
         <nav className="workflow-steps no-print" aria-label="Preparation steps">
-          {["Recipe", "Samples", "Review & export"].map((name, i) => (
-            <button key={name} aria-current={step === i ? "step" : undefined} onClick={() => setStep(i)}>
-              <span className="step-number">{ready && i < 2 ? "✓" : i + 1}</span>
-              <span>{name}</span>
+          {["Recipe", "Samples", "Preparation", "Export"].map((name, i) => (
+            <button key={name} aria-label={`${i + 1}. ${name}`} aria-current={workflowStage === i ? "step" : undefined} onClick={() => goToStage(i)}>
+              <span className="step-number">{ready && i < 3 ? "✓" : String(i + 1).padStart(2, "0")}</span>
+              <span className="step-copy"><strong>{name}</strong><small>{["Set the reaction", "Review the RNA samples", "Check volumes and stock", "Export the reviewed plan"][i]}</small></span>
             </button>
           ))}
-          <span className="step-progress-label">Step {step + 1} of 3{exp.practice ? " · Fictional practice experiment" : ""}</span>
+          <span className="step-progress-label">{workflowStage + 1} of 4 steps{exp.practice ? " · Fictional practice" : ""}</span>
         </nav>
         {notice && (
           <p role="status" className="notice">
@@ -899,7 +1009,7 @@ function App() {
                   ? `Declared limits: ${exp.recipe.constraints.source}`
                   : "No kit limits supplied. Confirm the protocol before preparing reactions."}
               </p>
-              <button className="primary" onClick={() => setStep(1)}>
+              <button className="primary" onClick={() => goToStage(1)}>
                 Continue to samples
               </button>
             </section>
@@ -932,7 +1042,7 @@ function App() {
                   <p>After reviewing the sample list, current counts will appear here beside the recipe.</p>
                 </>
               )}
-              <button className="recipe-review-link" type="button" onClick={() => setStep(1)}>
+              <button className="recipe-review-link" type="button" onClick={() => goToStage(1)}>
                 {current ? 'Review samples' : 'Go to samples'}
               </button>
             </aside>
@@ -945,7 +1055,7 @@ function App() {
                 <div>
                   <p className="eyebrow">Step 2 · Samples</p>
                   <h2>Sample list</h2>
-                  <p>Each non-empty row stays visible, including rows that need a correction.</p>
+                  <p>Review every input row, fix clear entry errors, and keep the original file close by.</p>
                 </div>
                 <label className="file-button">
                   <ActionGlyph name="import" /> Import file
@@ -958,7 +1068,7 @@ function App() {
               </div>
               <div className="sample-editor-wrap">
                 <label htmlFor="sample-table-input">Paste sample IDs, RNA concentration (ng/µL), and optional stock volume (µL)</label>
-                <textarea id="sample-table-input" rows={5} aria-label="Sample table" value={exp.raw_text} onChange={(e) => change({ raw_text: e.target.value, exclusions: {} })} placeholder={"Sample\tConcentration (ng/µL)\tAvailable stock (µL)\nSample A\t50\t10"} />
+                <textarea ref={sampleTableInput} id="sample-table-input" rows={3} aria-label="Sample table" value={exp.raw_text} onChange={(e) => change({ raw_text: e.target.value, exclusions: {} })} placeholder={"Sample\tConcentration (ng/µL)\tAvailable stock (µL)\nSample A\t50\t10"} />
               </div>
               <div className="sample-filters" role="group" aria-label="Filter sample rows">
                 <button className={sampleFilter === "all" ? "selected" : ""} onClick={() => setSampleFilter("all")}>All <span>{sampleRows.length}</span></button>
@@ -975,7 +1085,7 @@ function App() {
                           <th><button className="row-select" onClick={() => setSelectedSampleRow(row.source_row)}>{row.sample || "Missing ID"}<small>Input row {row.source_row}</small></button></th>
                           <td>{row.concentration || "Missing"}</td>
                           <td>{row.available || "Unknown"}</td>
-                          <td><span className={`sample-status ${row.data?.excluded ? "excluded" : row.data?.issues.length ? "needs-review" : row.data ? "ready" : "unreviewed"}`}>{row.data ? row.data.excluded ? "Excluded" : row.data.issues.length ? "Review" : row.data.status : "Needs calculation"}</span></td>
+                          <td><span className={`sample-status ${row.data?.excluded ? "excluded" : row.data?.issues.length ? "needs-review" : row.data ? "ready" : "unreviewed"}`}><i aria-hidden="true" />{row.data ? row.data.excluded ? "Excluded" : row.data.issues.length ? "Review" : row.data.status : "Needs calculation"}</span></td>
                         </tr>
                       ))}
                     </tbody>
@@ -990,8 +1100,15 @@ function App() {
               <p className="eyebrow">Selected sample</p>
               {selectedSample ? (
                 <>
+                  <TubePair />
                   <h2>{selectedSample.sample || "Missing ID"}</h2>
-                  <span className="inspector-row-label">Source row {selectedSample.source_row}</span>
+                  <span className={`sample-inspector-status ${selectedSample.data ? selectedSample.data.issues.length ? "needs-review" : selectedSample.data.excluded ? "excluded" : "ready" : "unreviewed"}`}>
+                    {selectedSample.data ? selectedSample.data.excluded ? "Excluded" : selectedSample.data.issues.length ? "Needs review" : "Ready" : "Not calculated"}
+                  </span>
+                  <div className="inspector-source">
+                    <span className="inspector-row-label">Source row {selectedSample.source_row}</span>
+                    <button type="button" className="source-row-link" onClick={showSourceRow}>View source row <span aria-hidden="true">↗</span></button>
+                  </div>
                   <dl className="sample-properties">
                     <div><dt>RNA concentration</dt><dd>{selectedSample.concentration || "Missing"} {selectedSample.concentration ? "ng/µL" : ""}</dd></div>
                     <div><dt>Available stock</dt><dd>{selectedSample.available || "Unknown"} {selectedSample.available ? "µL" : ""}</dd></div>
@@ -1000,6 +1117,20 @@ function App() {
                   </dl>
                   {selectedSample.data?.issues.length ? <div className="sample-issue"><strong>Check this row</strong><ul>{selectedSample.data.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul></div> : null}
                   {selectedSample.data?.notes.map((note, i) => <p className="muted" key={i}>{note}</p>)}
+                  <details className="sample-source">
+                    <summary>Original source · {selectedSourceName}</summary>
+                    <pre>{selectedSource || "This row was pasted into the sample table."}</pre>
+                  </details>
+                  <details className="sample-correction" open={correctionOpen} onToggle={(event) => setCorrectionOpen(event.currentTarget.open)}>
+                    <summary>{selectedNeedsCorrection ? "Correct this row" : "Edit sample values"}</summary>
+                    <p>Corrections update this sample row and require a fresh review.</p>
+                    <label>RNA concentration (ng/µL)
+                      <input type="text" inputMode="decimal" aria-label={`RNA concentration for ${selectedSample.sample || `row ${selectedSample.source_row}`}`} value={selectedSample.concentration} onChange={(event) => change({ raw_text: updateDelimitedCell(exp.raw_text, selectedSample.source_row, 1, event.target.value) })} />
+                    </label>
+                    <label>Available stock (µL)
+                      <input type="text" inputMode="decimal" aria-label={`Available stock for ${selectedSample.sample || `row ${selectedSample.source_row}`}`} value={selectedSample.available} onChange={(event) => change({ raw_text: updateDelimitedCell(exp.raw_text, selectedSample.source_row, 2, event.target.value) })} />
+                    </label>
+                  </details>
                   {selectedSample.data && <label className="checkbox sample-exclusion-toggle"><input type="checkbox" aria-label={`Exclude ${selectedSample.data.sample || selectedSample.data.id}`} checked={selectedSample.data.id in exp.exclusions} onChange={(e) => {
                     const exclusions = { ...exp.exclusions };
                     if (e.target.checked) exclusions[selectedSample.data!.id] = "";
@@ -1010,18 +1141,20 @@ function App() {
                   {!selectedSample.data && <p className="muted">Review the list to calculate volumes and check stock feasibility. No values are inferred before calculation.</p>}
                 </>
               ) : <div className="sample-empty-state inspector-empty"><strong>No sample selected</strong><p>Paste or import a sample list to begin.</p></div>}
-              <div className="sample-calculation">
-                <label>Finished cDNA dilution factor<input type="number" min="1" step="any" value={exp.finished_dilution_factor} onChange={(e) => change({ finished_dilution_factor: Number(e.target.value) })} /></label>
+              <details className="sample-dilution">
+                <summary>Finished cDNA dilution</summary>
+                <label>Dilution factor<input type="number" min="1" step="any" value={exp.finished_dilution_factor} onChange={(e) => change({ finished_dilution_factor: Number(e.target.value) })} /></label>
                 <p>A factor of 1 leaves completed cDNA undiluted. This reports RNA input equivalent, not measured cDNA yield.</p>
-                <button className="primary" aria-label="Review samples and calculate" disabled={busy || !exp.raw_text.trim()} onClick={() => void run()}>{busy ? "Calculating…" : "Review samples"} <span aria-hidden="true">→</span></button>
-              </div>
+              </details>
+              <button className="primary sample-review-button" aria-label="Review samples and calculate" disabled={busy || !exp.raw_text.trim()} onClick={() => void run()}>{busy ? "Calculating…" : "Review samples"} <span aria-hidden="true">→</span></button>
             </aside>
           </div>
         )}
         {step === 2 && (
           <>
-            <section>
-              <h2>3. Review & export</h2>
+            <section id="cdna-preparation-review">
+              <p className="eyebrow">Step 3 · Preparation</p>
+              <h2>Review the reaction plan</h2>
               {!current && (
                 <p className="warning">
                   Results need recalculation after the latest changes.
@@ -1227,7 +1360,7 @@ function App() {
                     measured cDNA yield.
                   </p>
                 </section>
-                <section>
+                <section id="cdna-export-review">
                   <h3>Save the reviewed preparation</h3>
                   <label className="checkbox">
                     <input
