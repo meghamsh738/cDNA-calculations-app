@@ -1276,6 +1276,8 @@ body { background: #f5f7fb; color: #172033; }
 .cdna-app main.cdna-main > .workflow-steps { grid-column: 1; grid-row: 2; }
 .cdna-app main.cdna-main > :not(.experiment-toolbar):not(.workflow-steps):not(footer) { grid-column: 2; min-width: 0; }
 .cdna-app main.cdna-main > footer { grid-column: 2; }
+.cdna-app .stage-content { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; }
+.cdna-app .stage-content > :is(.notice, .warning) { margin: 0; width: auto; max-width: none; }
 .cdna-app .experiment-toolbar {
   display: flex;
   align-items: center;

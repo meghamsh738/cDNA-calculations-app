@@ -638,7 +638,7 @@ function App() {
     textarea.setSelectionRange(start, start + (lines[rowIndex]?.length ?? 0));
   };
   return (
-    <div className="next-app cdna-app">
+    <div className="next-app cdna-app" data-practice={exp.practice}>
       <main className="cdna-main">
         <div className="experiment-toolbar no-print">
           <label className="experiment-name">
@@ -679,8 +679,9 @@ function App() {
               <span className="step-copy"><strong>{name}</strong><small>{["Set the reaction", "Review the RNA samples", "Check volumes and stock", "Export the reviewed plan"][i]}</small></span>
             </button>
           ))}
-          <span className="step-progress-label">{workflowStage + 1} of 4 steps{exp.practice ? " · Fictional practice" : ""}</span>
+          <span className="step-progress-label">{workflowStage + 1} of 4 steps{exp.practice ? " · Fictional practice experiment" : ""}</span>
         </nav>
+        <div className="stage-content">
         {notice && (
           <p role="status" className="notice">
             {notice}
@@ -1398,6 +1399,7 @@ function App() {
             )}
           </>
         )}
+        </div>
         <footer>
           EasyLab Next · local processing · no kit-specific validation claimed.
         </footer>
