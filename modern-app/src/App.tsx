@@ -525,30 +525,6 @@ function App() {
           Local workspace · revision {exp.revision}
           {exp.practice ? " · Practice" : ""}
         </p>
-        <div className="actions">
-          <button
-            disabled={!history.length}
-            onClick={() => {
-              const previous = history.at(-1)!;
-              request.current++;
-              setBusy(false);
-              setExp({
-                ...previous,
-                revision: exp.revision + 1,
-                reviewed: false,
-              });
-              setHistory(history.slice(0, -1));
-              setNotice(
-                "Previous inputs restored. Recalculate to review this revision.",
-              );
-            }}
-          >
-            <ActionGlyph name="undo" />
-            Undo
-          </button>
-          <button onClick={resetStep}>Reset step</button>
-          <button onClick={() => reset()}>New experiment</button>
-        </div>
         <p>
           Browser storage belongs to this Next origin. Download a package for a
           portable backup.
@@ -579,7 +555,7 @@ function App() {
               volumes.
             </p>
           </div>
-          <div className="actions">
+          <div className="actions experiment-actions">
             <button onClick={() => reset(true)}>
               Open practice experiment
             </button>
@@ -592,7 +568,29 @@ function App() {
                 onChange={(e) => void open(e)}
               />
             </label>
-            <button onClick={() => void save()}><ActionGlyph name="save" />Save experiment</button>
+            <button className="save-experiment" onClick={() => void save()}><ActionGlyph name="save" />Save experiment</button>
+            <button
+              disabled={!history.length}
+              onClick={() => {
+                const previous = history.at(-1)!;
+                request.current++;
+                setBusy(false);
+                setExp({
+                  ...previous,
+                  revision: exp.revision + 1,
+                  reviewed: false,
+                });
+                setHistory(history.slice(0, -1));
+                setNotice(
+                  "Previous inputs restored. Recalculate to review this revision.",
+                );
+              }}
+            >
+              <ActionGlyph name="undo" />
+              Undo
+            </button>
+            <button onClick={resetStep}>Reset step</button>
+            <button onClick={() => reset()}>New experiment</button>
           </div>
         </header>
         <label>

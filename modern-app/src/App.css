@@ -945,10 +945,9 @@ details[open] > summary { margin-bottom: 16px; }
 }
 .workflow-progress { min-width: 118px; margin: 0; }
 .workflow-progress p { margin: 5px 0 0; text-align: right; }
-.workflow-nav > .actions { display: none; }
 .workflow-nav .nav-note { order: 3; margin: 0; color: #a9c5bb; text-align: right; font-size: 12px; }
 
-html[data-easylab-module] .workflow-nav { display: none !important; }
+html[data-easylab-workspace="work"] .workflow-nav { display: none !important; }
 html[data-easylab-module] .next-app { min-height: calc(100dvh - var(--easylab-suite-shell-offset, 0px)); }
 
 .next-app main {
@@ -1089,4 +1088,46 @@ thead th { color: #2f5047; background: #edf4ee; }
   .recipe-feasibility {
     position: static;
   }
+}
+
+/* Experiment controls must remain reachable with either navigation bar. */
+@media screen {
+  .next-app .page-header {
+    grid-template-columns: minmax(0, 1fr) minmax(460px, 540px);
+    align-items: center;
+  }
+  .page-header .actions.experiment-actions {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .next-app .experiment-actions :is(button, .file-button) {
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+    padding: 8px;
+    line-height: 1.3;
+    font-size: 14px;
+    border-radius: 9px;
+  }
+  .next-app .experiment-actions .save-experiment {
+    color: #fff;
+    background: #076453;
+    border-color: #076453;
+  }
+  .next-app .experiment-actions .save-experiment:hover { background: #054c40; }
+}
+@media screen and (max-width: 1150px) {
+  .next-app .page-header { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .page-header .actions.experiment-actions { width: min(100%, 560px); }
+}
+@media screen and (max-width: 535px) {
+  .page-header .actions.experiment-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
