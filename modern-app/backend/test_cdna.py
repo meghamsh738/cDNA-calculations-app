@@ -66,6 +66,17 @@ class CdnaTests(unittest.TestCase):
         self.assertEqual(len(parse_samples(text, has_header=True)), 1)
         self.assertEqual(len(parse_samples(text, has_header=False)), 2)
 
+    def test_multiline_records_and_blank_grid_rows_keep_logical_source_rows(self):
+        text = 'Sample ID\tRNA (ng/µL)\tStock (µL)\n"Mouse 007\nrepeat"\t50\t5\n\t\t\n001 A\t100\t'
+        rows = parse_samples(text, has_header=True)
+        self.assertEqual(
+            [row["sample"] for row in rows],
+            ["Mouse 007\nrepeat", "001 A"],
+        )
+        self.assertEqual([row["source_row"] for row in rows], [2, 4])
+        blank_header = parse_samples("\t\t\n007\t50\t5", has_header=True)
+        self.assertEqual(blank_header[0]["source_row"], 2)
+
     def test_target_not_changed_for_infeasible_sample_or_kit(self):
         recipe = legacy_cdna_recipe()
         recipe["constraints"].update(source="Test limit", max_input_ng=100)

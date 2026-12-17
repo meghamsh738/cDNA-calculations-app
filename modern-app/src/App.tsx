@@ -8,6 +8,7 @@ import {
 } from "./recipes";
 import { ActionGlyph } from "./ActionGlyph";
 import { PasteGrid } from "./paste-grid/PasteGrid";
+import { parseGrid, serializeGrid } from "./paste-grid/paste-grid.js";
 import "./App.css";
 const API = "http://127.0.0.1:18511";
 const KEY = "easylab-next:cdna:experiment:v1",
@@ -135,40 +136,13 @@ const input = (e: Experiment) => ({
 const key = (e: Experiment) => JSON.stringify(input(e));
 const fmt = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? "—" : Number(n.toPrecision(6)).toString();
-const parseDelimitedLine = (line: string, separator: string) => {
-  const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const character = line[index];
-    if (character === '"') {
-      if (quoted && line[index + 1] === '"') {
-        cell += '"';
-        index += 1;
-      } else quoted = !quoted;
-    } else if (character === separator && !quoted) {
-      cells.push(cell);
-      cell = "";
-    } else cell += character;
-  }
-  cells.push(cell);
-  return cells;
-};
 function updateDelimitedCell(text: string, sourceRow: number, column: number, value: string) {
-  const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  const lines = text.split(/\r?\n/);
-  const lineIndex = sourceRow - 1;
-  if (lineIndex < 0 || lineIndex >= lines.length) return text;
-  const original = lines[lineIndex];
-  const separator = original.includes("\t") ? "\t" : ",";
-  const cells = parseDelimitedLine(original, separator);
-  while (cells.length <= column) cells.push("");
-  cells[column] = value;
-  lines[lineIndex] = cells.map((cell) => {
-    const escaped = cell.replaceAll('"', '""');
-    return /[",\r\n\t]/.test(cell) || /^\s|\s$/.test(cell) ? `"${escaped}"` : cell;
-  }).join(separator);
-  return lines.join(newline);
+  const rows = parseGrid(text);
+  const rowIndex = sourceRow - 1;
+  if (rowIndex < 0 || rowIndex >= rows.length) return text;
+  while (rows[rowIndex].length <= column) rows[rowIndex].push("");
+  rows[rowIndex][column] = value;
+  return serializeGrid(rows);
 }
 function TubePair() {
   return (
@@ -209,13 +183,11 @@ function TubePair() {
 type SamplePreviewRow = { source_row: number; sample: string; concentration: string; available: string };
 type SampleScreenRow = SamplePreviewRow & { data: Row | null };
 function previewSampleRows(text: string, hasHeader: boolean): SamplePreviewRow[] {
-  const lines = text.split(/\r?\n/).flatMap((line, index) => {
-    if (!line.trim()) return [];
-    const delimiter = line.includes("\t") ? /\t/ : /,(?=(?:[^"]*"[^"]*")*[^"]*$)/;
-    const cells = line.split(delimiter).map((cell) => cell.replace(/^"|"$/g, "").replaceAll('""', '"'));
-    return [{ index: index + 1, cells }];
-  });
-  return lines.slice(hasHeader ? 1 : 0).map(({ index, cells }) => ({
+  return parseGrid(text)
+    .map((cells, index) => ({ index: index + 1, cells }))
+    .slice(hasHeader ? 1 : 0)
+    .filter(({ cells }) => cells.some(cell => cell.trim()))
+    .map(({ index, cells }) => ({
     source_row: index,
     sample: cells[0] ?? "",
     concentration: cells[1] ?? "",
@@ -345,7 +317,7 @@ function App() {
   });
   const selectedSourceCopy = [...exp.source_copies].reverse().find((copy) => copy.text === exp.raw_text);
   const selectedSource = selectedSample
-    ? (selectedSourceCopy?.text ?? exp.raw_text).split(/\r?\n/)[selectedSample.source_row - 1] ?? ""
+    ? serializeGrid([parseGrid(selectedSourceCopy?.text ?? exp.raw_text)[selectedSample.source_row - 1] ?? []])
     : "";
   const selectedSourceName = selectedSourceCopy?.name ?? "Current sample list";
   const selectedNeedsCorrection = selectedSample

@@ -28,28 +28,53 @@ except ImportError:
 def parse_samples(text, has_header=None):
     if len(text) > 2_000_000:
         raise ValueError("Use a sample table smaller than 2 MB.")
-    delimiter = (
-        "\t" if "\t" in text else "," if "," in text else ";" if ";" in text else None
-    )
+    quoted = False
+    counts = {"\t": 0, ",": 0, ";": 0}
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if character == '"':
+            if quoted and index + 1 < len(text) and text[index + 1] == '"':
+                index += 1
+            else:
+                quoted = not quoted
+        elif not quoted and character in counts:
+            counts[character] += 1
+        elif not quoted and character in "\r\n":
+            break
+        index += 1
+    delimiter = max(counts, key=counts.get) if max(counts.values()) else None
     rows = (
         list(csv.reader(io.StringIO(text), delimiter=delimiter))
         if delimiter
         else [line.split() for line in text.splitlines()]
     )
-    rows = [row for row in rows if row and any(cell.strip() for cell in row)]
-    if not rows:
+    indexed_rows = [(index + 1, row) for index, row in enumerate(rows)]
+    if not any(row and any(cell.strip() for cell in row) for _, row in indexed_rows):
         return []
-    header = [cell.strip().casefold() for cell in rows[0]]
+    first_nonempty = next(
+        index
+        for index, (_, row) in enumerate(indexed_rows)
+        if row and any(cell.strip() for cell in row)
+    )
+    header_index = 0 if has_header is True else first_nonempty
+    header = [cell.strip().casefold() for cell in indexed_rows[header_index][1]]
     detected_header = (
-        header[0] in ("sample", "sample id", "sampleid", "sample name", "samplename", "id")
+        bool(header)
+        and header[0] in ("sample", "sample id", "sampleid", "sample name", "samplename", "id")
         and len(header) > 1
         and any(token in header[1] for token in ("conc", "rna", "ng/", "ngµ"))
     )
     has_header = detected_header if has_header is None else bool(has_header)
-    data = rows[1:] if has_header else rows
+    data = indexed_rows[header_index + 1 :] if has_header else indexed_rows
+    data = [
+        (source_row, row)
+        for source_row, row in data
+        if row and any(cell.strip() for cell in row)
+    ]
     expected = len(header) if has_header else None
     output = []
-    for index, cells in enumerate(data):
+    for index, (source_row, cells) in enumerate(data):
         issues = []
         if not 2 <= len(cells) <= 3 or (
             expected is not None and len(cells) != expected
@@ -60,7 +85,7 @@ def parse_samples(text, has_header=None):
         output.append(
             {
                 "id": str(index + 1),
-                "source_row": index + (2 if has_header else 1),
+                "source_row": source_row,
                 "sample": cells[0],
                 "conc_text": cells[1] if len(cells) > 1 else "",
                 "available_text": cells[2] if len(cells) > 2 else "",
