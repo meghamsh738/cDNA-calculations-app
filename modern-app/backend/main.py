@@ -32,6 +32,7 @@ class Sample(BaseModel):
 class CalcRequest(BaseModel):
     recipe: dict[str, Any] | None = None
     raw_text: str | None = Field(default=None, max_length=2_000_000)
+    sample_has_header: bool | None = None
     exclusions: dict[str, str] = Field(default_factory=dict)
     finished_dilution_factor: float = 1.0
     target_ng: float = DEFAULT_TARGET_NG
@@ -86,7 +87,7 @@ def resolve(req):
         text = buffer.getvalue()
     try:
         result = calculate_cdna(
-            recipe, parse_samples(text), req.exclusions, req.finished_dilution_factor
+            recipe, parse_samples(text, req.sample_has_header), req.exclusions, req.finished_dilution_factor
         )
     except (ValueError, TypeError, OverflowError) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error

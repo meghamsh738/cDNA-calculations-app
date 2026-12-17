@@ -49,6 +49,23 @@ class CdnaTests(unittest.TestCase):
         self.assertFalse(self.calculate("Sample,Conc,Available\nA,50,2\nB,50")["ready"])
         self.assertFalse(self.calculate("A,50\nA,50")["ready"])
 
+    def test_explicit_header_keeps_leading_zero_ids_and_blank_cells(self):
+        rows = parse_samples(
+            "Sample ID\tRNA (ng/µL)\tStock (µL)\n007\t50\t\n00A\tinvalid\t5",
+            has_header=True,
+        )
+        self.assertEqual([row["sample"] for row in rows], ["007", "00A"])
+        self.assertEqual(rows[0]["available_text"], "")
+        self.assertEqual(rows[1]["conc_text"], "invalid")
+        spaced = parse_samples(" 007 \t 50 \t 5 ", has_header=False)[0]
+        self.assertEqual(spaced["sample"], " 007 ")
+        self.assertEqual(spaced["conc_text"], " 50 ")
+
+    def test_header_choice_is_respected_without_guessing(self):
+        text = "Sample ID\tRNA (ng/µL)\n007\t50"
+        self.assertEqual(len(parse_samples(text, has_header=True)), 1)
+        self.assertEqual(len(parse_samples(text, has_header=False)), 2)
+
     def test_target_not_changed_for_infeasible_sample_or_kit(self):
         recipe = legacy_cdna_recipe()
         recipe["constraints"].update(source="Test limit", max_input_ng=100)

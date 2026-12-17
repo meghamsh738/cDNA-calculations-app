@@ -25,7 +25,7 @@ except ImportError:
     )
 
 
-def parse_samples(text):
+def parse_samples(text, has_header=None):
     if len(text) > 2_000_000:
         raise ValueError("Use a sample table smaller than 2 MB.")
     delimiter = (
@@ -40,11 +40,12 @@ def parse_samples(text):
     if not rows:
         return []
     header = [cell.strip().casefold() for cell in rows[0]]
-    has_header = (
-        header[0] in ("sample", "sample id", "sampleid", "id")
+    detected_header = (
+        header[0] in ("sample", "sample id", "sampleid", "sample name", "samplename", "id")
         and len(header) > 1
-        and ("conc" in header[1])
+        and any(token in header[1] for token in ("conc", "rna", "ng/", "ngµ"))
     )
+    has_header = detected_header if has_header is None else bool(has_header)
     data = rows[1:] if has_header else rows
     expected = len(header) if has_header else None
     output = []
@@ -60,9 +61,9 @@ def parse_samples(text):
             {
                 "id": str(index + 1),
                 "source_row": index + (2 if has_header else 1),
-                "sample": cells[0].strip(),
-                "conc_text": cells[1].strip() if len(cells) > 1 else "",
-                "available_text": cells[2].strip() if len(cells) > 2 else "",
+                "sample": cells[0],
+                "conc_text": cells[1] if len(cells) > 1 else "",
+                "available_text": cells[2] if len(cells) > 2 else "",
                 "original": cells,
                 "issues": issues,
             }

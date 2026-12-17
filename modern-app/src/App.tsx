@@ -7,6 +7,7 @@ import {
   type Component,
 } from "./recipes";
 import { ActionGlyph } from "./ActionGlyph";
+import { PasteGrid } from "./paste-grid/PasteGrid";
 import "./App.css";
 const API = "http://127.0.0.1:18511";
 const KEY = "easylab-next:cdna:experiment:v1",
@@ -68,6 +69,7 @@ type Experiment = {
   practice: boolean;
   recipe: Recipe;
   raw_text: string;
+  sample_has_header: boolean;
   source_copies: { name: string; text: string }[];
   exclusions: Record<string, string>;
   finished_dilution_factor: number;
@@ -81,6 +83,7 @@ const fresh = (recipe = legacyRecipe()): Experiment => ({
   practice: false,
   recipe: structuredClone(recipe),
   raw_text: "",
+  sample_has_header: false,
   source_copies: [],
   exclusions: {},
   finished_dilution_factor: 1,
@@ -115,11 +118,17 @@ function validate(value: unknown): Experiment {
     Object.values(e.exclusions).some((v) => typeof v !== "string")
   )
     throw Error("This is not a compatible cDNA experiment.");
-  return structuredClone(e);
+  return {
+    ...structuredClone(e),
+    sample_has_header: typeof e.sample_has_header === "boolean"
+      ? e.sample_has_header
+      : /^\s*(sample(?:\s*id)?|id)[\t,;]/i.test(e.raw_text),
+  };
 }
 const input = (e: Experiment) => ({
   recipe: e.recipe,
   raw_text: e.raw_text,
+  sample_has_header: e.sample_has_header,
   exclusions: e.exclusions,
   finished_dilution_factor: e.finished_dilution_factor,
 });
@@ -199,20 +208,13 @@ function TubePair() {
 }
 type SamplePreviewRow = { source_row: number; sample: string; concentration: string; available: string };
 type SampleScreenRow = SamplePreviewRow & { data: Row | null };
-function previewSampleRows(text: string): SamplePreviewRow[] {
+function previewSampleRows(text: string, hasHeader: boolean): SamplePreviewRow[] {
   const lines = text.split(/\r?\n/).flatMap((line, index) => {
     if (!line.trim()) return [];
     const delimiter = line.includes("\t") ? /\t/ : /,(?=(?:[^"]*"[^"]*")*[^"]*$)/;
-    const cells = line.split(delimiter).map((cell) => cell.trim().replace(/^"|"$/g, "").replaceAll('""', '"'));
+    const cells = line.split(delimiter).map((cell) => cell.replace(/^"|"$/g, "").replaceAll('""', '"'));
     return [{ index: index + 1, cells }];
   });
-  const headerCells = lines[0]?.cells.map((cell) => cell.toLowerCase().replace(/[^a-z]/g, "")) ?? [];
-  const firstHeaderCell = headerCells[0] ?? "";
-  const secondHeaderCell = headerCells[1] ?? "";
-  const thirdHeaderCell = headerCells[2] ?? "";
-  const hasHeader = /^(sample|sampleid|samplename|samplelabel|id|label)$/.test(firstHeaderCell) ||
-    secondHeaderCell.includes("concentration") || /^(rna)?conc/.test(secondHeaderCell) ||
-    /^(available)?stock/.test(thirdHeaderCell);
   return lines.slice(hasHeader ? 1 : 0).map(({ index, cells }) => ({
     source_row: index,
     sample: cells[0] ?? "",
@@ -291,8 +293,6 @@ function App() {
     [exp, setExp] = useState(initial.exp),
     [step, setStep] = useState(0),
     [workflowStage, setWorkflowStage] = useState(0),
-    [selectedSampleRow, setSelectedSampleRow] = useState<number | null>(null),
-    [sampleFilter, setSampleFilter] = useState<"all" | "review" | "ready">("all"),
     [correctionOpen, setCorrectionOpen] = useState(false),
     [history, setHistory] = useState<Experiment[]>([]),
     [record, setRecord] = useState<{ key: string; result: Result } | null>(
@@ -302,7 +302,7 @@ function App() {
     [busy, setBusy] = useState(false),
     [canAutosave, setCanAutosave] = useState(!initial.error),
     [storageError, setStorageError] = useState("");
-  const sampleTableInput = useRef<HTMLTextAreaElement>(null);
+  const sampleGrid = useRef<HTMLDivElement>(null);
   const [presets, setPresets] = useState<Recipe[]>(() => {
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(PRESETS) ?? "[]");
@@ -324,10 +324,25 @@ function App() {
           available: row.available_text,
           data: row,
         }))
-      : previewSampleRows(exp.raw_text).map((row) => ({ ...row, data: null }));
-  const visibleSampleRows = sampleRows.filter((row) => sampleFilter === "all" || (sampleFilter === "ready" ? row.data?.feasible && !row.data.excluded && row.data.issues.length === 0 : !row.data || row.data.issues.length > 0 || row.data.excluded));
+      : previewSampleRows(exp.raw_text, exp.sample_has_header).map((row) => ({ ...row, data: null }));
   const selectedSample =
-    visibleSampleRows.find((row) => row.source_row === selectedSampleRow) ?? visibleSampleRows[0] ?? null;
+    sampleRows.find((row) => row.data?.issues.length) ?? sampleRows[0] ?? null;
+  const sampleGridIssues = sampleRows.flatMap((row) => {
+    const issues: { row: number; col: number; message: string }[] = [];
+    const gridRow = row.source_row - 1;
+    if (!row.sample.trim()) issues.push({ row: gridRow, col: 0, message: "Enter a sample ID." });
+    if (!row.concentration.trim() || !Number.isFinite(Number(row.concentration)) || Number(row.concentration) <= 0) {
+      issues.push({ row: gridRow, col: 1, message: "Enter a positive RNA concentration." });
+    }
+    if (row.available.trim() && (!Number.isFinite(Number(row.available)) || Number(row.available) < 0)) {
+      issues.push({ row: gridRow, col: 2, message: "Enter a non-negative stock volume or leave it blank." });
+    }
+    row.data?.issues.forEach((message) => {
+      const col = /sample|duplicate/i.test(message) ? 0 : /stock|available/i.test(message) ? 2 : 1;
+      if (!issues.some((issue) => issue.col === col && issue.message === message)) issues.push({ row: gridRow, col, message });
+    });
+    return issues;
+  });
   const selectedSourceCopy = [...exp.source_copies].reverse().find((copy) => copy.text === exp.raw_text);
   const selectedSource = selectedSample
     ? (selectedSourceCopy?.text ?? exp.raw_text).split(/\r?\n/)[selectedSample.source_row - 1] ?? ""
@@ -489,6 +504,7 @@ function App() {
       next.practice = true;
       next.recipe = legacyRecipe();
       next.raw_text = PRACTICE;
+      next.sample_has_header = true;
       next.source_copies = [{ name: "Fictional practice.tsv", text: PRACTICE }];
     }
     change(next);
@@ -503,7 +519,7 @@ function App() {
       return;
     if (step === 0) change({ recipe: legacyRecipe() });
     else if (step === 1)
-      change({ raw_text: "", exclusions: {}, finished_dilution_factor: 1 });
+      change({ raw_text: "", sample_has_header: false, exclusions: {}, finished_dilution_factor: 1 });
     else {
       change({ reviewed: false });
       setRecord(null);
@@ -551,6 +567,7 @@ function App() {
         );
       change({
         raw_text: text,
+        sample_has_header: /^\s*(sample(?:\s*id)?|id)[\t,;]/i.test(text),
         source_copies: [...exp.source_copies, { name: file.name, text }],
         exclusions: {},
         practice: false,
@@ -628,14 +645,9 @@ function App() {
   };
   const showSourceRow = () => {
     if (!selectedSample) return;
-    const textarea = sampleTableInput.current;
-    if (!textarea) return;
-    const newline = exp.raw_text.includes("\r\n") ? 2 : 1;
-    const lines = exp.raw_text.split(/\r?\n/);
-    const rowIndex = selectedSample.source_row - 1;
-    const start = lines.slice(0, rowIndex).reduce((position, line) => position + line.length + newline, 0);
-    textarea.focus();
-    textarea.setSelectionRange(start, start + (lines[rowIndex]?.length ?? 0));
+    sampleGrid.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const cell = sampleGrid.current?.querySelector<HTMLElement>(`[data-row="${selectedSample.source_row - 1}"][data-column="0"] input`);
+    cell?.focus({ preventScroll: true });
   };
   return (
     <div className="next-app cdna-app" data-practice={exp.practice}>
@@ -1067,34 +1079,19 @@ function App() {
                   }} />
                 </label>
               </div>
-              <div className="sample-editor-wrap">
-                <label htmlFor="sample-table-input">Paste sample IDs, RNA concentration (ng/µL), and optional stock volume (µL)</label>
-                <textarea ref={sampleTableInput} id="sample-table-input" rows={3} aria-label="Sample table" value={exp.raw_text} onChange={(e) => change({ raw_text: e.target.value, exclusions: {} })} placeholder={"Sample\tConcentration (ng/µL)\tAvailable stock (µL)\nSample A\t50\t10"} />
+              <div className="sample-editor-wrap" ref={sampleGrid}>
+                <PasteGrid
+                  id="sample-table-input"
+                  label="Samples"
+                  value={exp.raw_text}
+                  onChange={(raw_text) => change({ raw_text, exclusions: {} })}
+                  issues={sampleGridIssues}
+                  placeholder={"Sample ID\tRNA (ng/µL)\tStock (µL)\nSample A\t50\t10"}
+                  hasHeader={exp.sample_has_header}
+                  onHeaderChange={(sample_has_header) => change({ sample_has_header, exclusions: {} })}
+                  minColumns={3}
+                />
               </div>
-              <div className="sample-filters" role="group" aria-label="Filter sample rows">
-                <button className={sampleFilter === "all" ? "selected" : ""} onClick={() => setSampleFilter("all")}>All <span>{sampleRows.length}</span></button>
-                <button className={sampleFilter === "review" ? "selected" : ""} onClick={() => setSampleFilter("review")}>Needs review <span>{sampleRows.filter((row) => !row.data || row.data.issues.length > 0 || row.data.excluded).length}</span></button>
-                <button className={sampleFilter === "ready" ? "selected" : ""} onClick={() => setSampleFilter("ready")}>Ready <span>{sampleRows.filter((row) => row.data?.feasible && !row.data.excluded && row.data.issues.length === 0).length}</span></button>
-              </div>
-              {sampleRows.length ? (
-                <div className="table-scroll sample-table-scroll">
-                  <table className="sample-table">
-                    <thead><tr><th>Sample ID</th><th>RNA concentration</th><th>Available stock</th><th>Status</th></tr></thead>
-                    <tbody>
-                      {visibleSampleRows.map((row) => (
-                        <tr key={row.source_row} className={selectedSample?.source_row === row.source_row ? "sample-selected" : undefined}>
-                          <th><button className="row-select" onClick={() => setSelectedSampleRow(row.source_row)}>{row.sample || "Missing ID"}<small>Input row {row.source_row}</small></button></th>
-                          <td>{row.concentration || "Missing"}</td>
-                          <td>{row.available || "Unknown"}</td>
-                          <td><span className={`sample-status ${row.data?.excluded ? "excluded" : row.data?.issues.length ? "needs-review" : row.data ? "ready" : "unreviewed"}`}><i aria-hidden="true" />{row.data ? row.data.excluded ? "Excluded" : row.data.issues.length ? "Review" : row.data.status : "Needs calculation"}</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="sample-empty-state"><span aria-hidden="true">＋</span><strong>Add your samples</strong><p>Paste a list above or import a CSV/TSV file. The original rows are kept for review.</p></div>
-              )}
               <p className="sample-format-note">Format: sample ID, concentration in ng/µL, and optional stock volume in µL. Tabs or commas are accepted. Names may contain spaces.</p>
             </section>
             <aside className="sample-inspector" aria-live="polite">

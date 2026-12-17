@@ -18,6 +18,28 @@ async def workbook(request):
 
 
 class ExportTests(unittest.TestCase):
+    def test_grid_correction_flows_to_calculation_and_workbook(self):
+        invalid = CalcRequest(
+            raw_text="Sample ID\tRNA (ng/µL)\tStock (µL)\n007\tinvalid\t5\n001 A\t100\t",
+            sample_has_header=True,
+        )
+        self.assertFalse(resolve(invalid)["ready"])
+        with self.assertRaises(HTTPException):
+            asyncio.run(workbook(invalid))
+
+        corrected = CalcRequest(
+            raw_text="Sample ID\tRNA (ng/µL)\tStock (µL)\n007\t50\t5\n001 A\t100\t",
+            sample_has_header=True,
+        )
+        result = resolve(corrected)
+        self.assertTrue(result["ready"])
+        self.assertEqual([row["sample"] for row in result["rows"]], ["007", "001 A"])
+        book = asyncio.run(workbook(corrected))
+        rows = list(book["RT Mix"].values)
+        self.assertEqual(rows[1][0], "007")
+        self.assertEqual(rows[2][0], "001 A")
+        self.assertEqual(dict(zip(rows[0], rows[1]))["RNA concentration (ng/uL)"], "50")
+
     def test_review_and_workbook_agree_and_preserve_invalid_exclusions(self):
         request = CalcRequest(
             raw_text="Sample\tConcentration\tAvailable\n=SUM(1)\t50\t10\nBad\tinvalid\t5",
